@@ -1,0 +1,43 @@
+{
+  "schema": "rustlvs.setup.v1",
+  "device_aliases": {
+    "nmos_lv": "sg13_lv_nmos",
+    "pmos_lv": "sg13_lv_pmos",
+    "nmos_hv": "sg13_hv_nmos",
+    "pmos_hv": "sg13_hv_pmos",
+    "cap_mim": "cap_cmim"
+  },
+  "primitive_models": {
+    "nmos": "Mosfet",
+    "pmos": "Mosfet",
+    "sg13_lv_nmos": "Mosfet",
+    "sg13_lv_pmos": "Mosfet",
+    "sg13_hv_nmos": "Mosfet",
+    "sg13_hv_pmos": "Mosfet",
+    "npn13g2": "Bjt",
+    "npn13g2l": "Bjt",
+    "npn13g2v": "Bjt",
+    "cap_cmim": "Capacitor",
+    "cap_rfcmim": "Capacitor",
+    "rppd": "Resistor",
+    "rhigh": "Resistor",
+    "rppoly": "Resistor",
+    "rsil": "Resistor",
+    "dantenna": "Diode",
+    "dpantenna": "Diode",
+    "sg13_hv_svaricap": "Capacitor",
+    "sg13_moscap_n": "Capacitor",
+    "sg13_moscap_p": "Capacitor"
+  },
+  "ignore_classes": [
+    "sg13g2_fill*",
+    "sg13g2_decap*",
+    "sg13g2_tap*",
+    "sg13g2_endcap*"
+  ],
+  "directional_classes": [
+    "sg13_hv_svaricap",
+    "sg13_moscap_n",
+    "sg13_moscap_p"
+  ]
+}

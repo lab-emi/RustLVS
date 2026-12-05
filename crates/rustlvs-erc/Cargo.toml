@@ -1,0 +1,10 @@
+[package]
+name = "rustlvs-erc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+rustlvs-netlist.workspace = true
+serde.workspace = true

@@ -1,0 +1,21 @@
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+
+[workspace.dependencies]
+clap = { version = "4.6", features = ["derive"] }
+rayon = "1.12"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.11"
+tempfile = "3.27"
+rustlvs-netlist = { path = "crates/rustlvs-netlist" }
+rustlvs-reduce = { path = "crates/rustlvs-reduce" }
+rustlvs-match = { path = "crates/rustlvs-match" }
+rustlvs-erc = { path = "crates/rustlvs-erc" }

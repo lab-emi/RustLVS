@@ -1,0 +1,9 @@
+[package]
+name = "rustlvs-reduce"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+rustlvs-netlist.workspace = true

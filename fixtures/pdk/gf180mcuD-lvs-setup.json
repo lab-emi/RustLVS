@@ -1,0 +1,48 @@
+{
+  "schema": "rustlvs.setup.v1",
+  "device_aliases": {
+    "nfet_03v3_dss": "nfet_03v3",
+    "pfet_03v3_dss": "pfet_03v3",
+    "nfet_06v0_dss": "nfet_06v0",
+    "pfet_06v0_dss": "pfet_06v0"
+  },
+  "primitive_models": {
+    "nmos": "Mosfet",
+    "pmos": "Mosfet",
+    "nfet_03v3": "Mosfet",
+    "pfet_03v3": "Mosfet",
+    "nfet_05v0": "Mosfet",
+    "pfet_05v0": "Mosfet",
+    "nfet_06v0": "Mosfet",
+    "pfet_06v0": "Mosfet",
+    "nfet_06v0_nvt": "Mosfet",
+    "diode_nd2ps_03v3": "Diode",
+    "diode_pd2nw_03v3": "Diode",
+    "diode_nd2ps_06v0": "Diode",
+    "diode_pd2nw_06v0": "Diode",
+    "cap_mim_2f0fF": "Capacitor",
+    "ppolyf_u": "Resistor",
+    "npolyf_u": "Resistor",
+    "npn_00p54x08p00": "Bjt",
+    "cap_nmos_03v3": "Capacitor",
+    "cap_pmos_03v3": "Capacitor",
+    "cap_nmos_06v0": "Capacitor",
+    "cap_pmos_06v0": "Capacitor",
+    "pnp_05p00x05p00": "Bjt",
+    "npn_05p00x05p00": "Bjt"
+  },
+  "ignore_classes": [
+    "gf180mcu_fd_sc_mcu7t5v0__fill*",
+    "gf180mcu_fd_sc_mcu7t5v0__decap*",
+    "gf180mcu_fd_sc_mcu7t5v0__tap*",
+    "gf180mcu_fd_sc_mcu9t5v0__fill*",
+    "gf180mcu_fd_sc_mcu9t5v0__decap*",
+    "gf180mcu_fd_sc_mcu9t5v0__tap*"
+  ],
+  "directional_classes": [
+    "cap_nmos_03v3",
+    "cap_pmos_03v3",
+    "cap_nmos_06v0",
+    "cap_pmos_06v0"
+  ]
+}

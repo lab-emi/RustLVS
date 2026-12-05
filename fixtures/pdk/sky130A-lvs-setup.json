@@ -1,0 +1,53 @@
+{
+  "schema": "rustlvs.setup.v1",
+  "device_aliases": {
+    "sky130_fd_pr__nfet_01v8": "nfet_01v8",
+    "sky130_fd_pr__pfet_01v8": "pfet_01v8",
+    "sky130_fd_pr__pfet_01v8_hvt": "pfet_01v8_hvt",
+    "sky130_fd_pr__nfet_01v8_lvt": "nfet_01v8_lvt",
+    "sky130_fd_pr__pfet_01v8_lvt": "pfet_01v8_lvt",
+    "sky130_fd_pr__nfet_03v3_nvt": "nfet_03v3_nvt",
+    "sky130_fd_pr__nfet_g5v0d10v5": "nfet_g5v0d10v5",
+    "sky130_fd_pr__pfet_g5v0d10v5": "pfet_g5v0d10v5",
+    "sky130_fd_pr__res_generic_po": "res_generic_po",
+    "sky130_fd_pr__diode_pw2nd_05v5": "diode_pw2nd_05v5",
+    "sky130_fd_pr__cap_mim_m3_1": "cap_mim_m3_1",
+    "sky130_fd_pr__cap_mim_m3_2": "cap_mim_m3_2"
+  },
+  "primitive_models": {
+    "nmos": "Mosfet",
+    "pmos": "Mosfet",
+    "nfet_01v8": "Mosfet",
+    "pfet_01v8": "Mosfet",
+    "pfet_01v8_hvt": "Mosfet",
+    "nfet_01v8_lvt": "Mosfet",
+    "pfet_01v8_lvt": "Mosfet",
+    "nfet_03v3_nvt": "Mosfet",
+    "nfet_g5v0d10v5": "Mosfet",
+    "pfet_g5v0d10v5": "Mosfet",
+    "sky130_fd_pr__special_nfet_01v8": "Mosfet",
+    "sky130_fd_pr__special_pfet_01v8_hvt": "Mosfet",
+    "diode_pw2nd_05v5": "Diode",
+    "sky130_fd_pr__diode_pd2nw_05v5": "Diode",
+    "res_generic_po": "Resistor",
+    "cap_mim_m3_1": "Capacitor",
+    "cap_mim_m3_2": "Capacitor",
+    "sky130_fd_pr__npn_05v5_w1p00l1p00": "Bjt",
+    "sky130_fd_pr__pnp_05v5_w0p68l0p68": "Bjt",
+    "sky130_fd_pr__cap_var_lvt": "Capacitor",
+    "sky130_fd_pr__cap_var_hvt": "Capacitor",
+    "sky130_fd_pr__diode_pw2nd_11v0": "Diode",
+    "sky130_fd_pr__diode_pd2nw_11v0": "Diode",
+    "sky130_fd_pr__res_high_po": "Resistor"
+  },
+  "ignore_classes": [
+    "sky130_fd_sc_hd__fill_*",
+    "sky130_fd_sc_hd__decap_*",
+    "sky130_fd_sc_hd__tapvpwrvgnd_*",
+    "sky130_fd_sc_hd__diode_dummy_*"
+  ],
+  "directional_classes": [
+    "sky130_fd_pr__cap_var_lvt",
+    "sky130_fd_pr__cap_var_hvt"
+  ]
+}
