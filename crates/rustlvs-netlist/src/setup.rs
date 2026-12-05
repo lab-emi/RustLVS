@@ -116,6 +116,7 @@ pub struct Setup {
     pub directional_classes: Vec<String>,
     pub tolerances: Tolerances,
     pub ignore_classes: Vec<String>,
+    pub short_classes: Vec<String>,
     pub blackbox_macros: Vec<String>,
     pub power_nets: Vec<String>,
     pub ground_nets: Vec<String>,
@@ -150,6 +151,7 @@ impl Default for Setup {
             directional_classes: Vec::new(),
             tolerances: Tolerances::default(),
             ignore_classes: Vec::new(),
+            short_classes: Vec::new(),
             blackbox_macros: Vec::new(),
             power_nets: ["vdd", "vpwr", "vcc"].map(str::to_owned).into(),
             ground_nets: ["vss", "vgnd", "gnd", "0"].map(str::to_owned).into(),
@@ -202,6 +204,7 @@ impl Setup {
             &mut setup.implicit_power_pins,
             &mut setup.implicit_ground_pins,
             &mut setup.ignore_classes,
+            &mut setup.short_classes,
             &mut setup.blackbox_macros,
             &mut setup.directional_classes,
         ] {
@@ -298,6 +301,12 @@ impl Setup {
 
     pub fn ignored(&self, class: &str) -> bool {
         self.ignore_classes
+            .iter()
+            .any(|pattern| glob(pattern, class))
+    }
+
+    pub fn shorted(&self, class: &str) -> bool {
+        self.short_classes
             .iter()
             .any(|pattern| glob(pattern, class))
     }

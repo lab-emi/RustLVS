@@ -3,6 +3,8 @@
   "device_aliases": {
     "nfet_03v3_dss": "nfet_03v3",
     "pfet_03v3_dss": "pfet_03v3",
+    "nfet_05v0": "nfet_06v0",
+    "pfet_05v0": "pfet_06v0",
     "nfet_06v0_dss": "nfet_06v0",
     "pfet_06v0_dss": "pfet_06v0"
   },

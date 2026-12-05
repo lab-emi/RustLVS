@@ -11,6 +11,55 @@ const JUNCTION: [&str; 4] = ["as", "ad", "ps", "pd"];
 const ADDITIVE: [&str; 6] = ["area", "perim", "as", "ad", "ps", "pd"];
 
 pub fn reduce(mut cell: Subckt, setup: &Setup, limits: &ResourceLimits) -> Result<Subckt> {
+    if !setup.short_classes.is_empty() {
+        let mut parent: Vec<usize> = (0..cell.nets.len()).collect();
+        let find = |parent: &mut [usize], mut x: usize| -> usize {
+            while parent[x] != x {
+                parent[x] = parent[parent[x]];
+                x = parent[x];
+            }
+            x
+        };
+        let mut kept = Vec::with_capacity(cell.devices.len());
+        let mut merged = false;
+        for device in cell.devices {
+            if !device.kind.is_instance()
+                && device.pins.len() == 2
+                && (setup.shorted(&device.class)
+                    || setup.shorted(setup.canonical_class(&device.class)))
+            {
+                let a = find(&mut parent, device.pins[0].net);
+                let b = find(&mut parent, device.pins[1].net);
+                if a != b {
+                    let (root, child) = if a < b { (a, b) } else { (b, a) };
+                    parent[child] = root;
+                    merged = true;
+                }
+                continue;
+            }
+            kept.push(device);
+        }
+        cell.devices = kept;
+        if merged {
+            let roots: Vec<usize> = (0..parent.len()).map(|i| find(&mut parent, i)).collect();
+            for (old, &root) in roots.iter().enumerate() {
+                if old != root {
+                    let globals = std::mem::take(&mut cell.nets[old].globals);
+                    cell.nets[root].globals.extend(globals);
+                    let names: Vec<String> = cell.nets[old].names().map(str::to_owned).collect();
+                    for name in names {
+                        cell.add_alias(root, name);
+                    }
+                }
+            }
+            for pin in cell.devices.iter_mut().flat_map(|device| &mut device.pins) {
+                pin.net = roots[pin.net];
+            }
+            for port in &mut cell.ports {
+                port.net = roots[port.net];
+            }
+        }
+    }
     let protected: BTreeSet<_> = cell
         .ports
         .iter()

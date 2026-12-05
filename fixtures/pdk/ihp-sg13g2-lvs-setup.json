@@ -35,6 +35,9 @@
     "sg13g2_tap*",
     "sg13g2_endcap*"
   ],
+  "short_classes": [
+    "res_metal*"
+  ],
   "directional_classes": [
     "sg13_hv_svaricap",
     "sg13_moscap_n",

@@ -351,19 +351,56 @@ impl<'a> GraphPair<'a> {
                 return Ok(None);
             }
         }
-        free.sort_by_cached_key(|&at| {
-            (
-                domains[self.colors[0][at]].len(),
-                std::cmp::Reverse(
-                    self.left.edges[at]
+        // Build a deterministic connected-frontier search order so short cycles
+        // (such as symmetric multi-transistor replica stacks and SRAM bitcells)
+        // propagate immediately after their first free endpoint is assigned.
+        let mut ordered = vec![false; n];
+        let mut adj_ordered = vec![0usize; n];
+        for (from, &to) in map.iter().enumerate() {
+            if to != usize::MAX {
+                ordered[from] = true;
+                for &(nb, _) in &self.left.edges[from] {
+                    adj_ordered[nb] += 1;
+                }
+            }
+        }
+        let mut remaining = std::mem::take(&mut free);
+        let mut last_picked = None::<usize>;
+        while !remaining.is_empty() {
+            let best_idx = (0..remaining.len())
+                .min_by_key(|&idx| {
+                    let at = remaining[idx];
+                    let dom = domains[self.colors[0][at]].len();
+                    let touches_last = last_picked
+                        .is_some_and(|prev| self.left.edges[prev].iter().any(|&(nb, _)| nb == at));
+                    let has_adj = adj_ordered[at] > 0;
+                    let unord_deg = self.left.edges[at]
                         .iter()
-                        .filter(|(to, _)| map[*to] != usize::MAX)
-                        .count(),
-                ),
-                std::cmp::Reverse(self.left.edges[at].len()),
-                at,
-            )
-        });
+                        .filter(|&&(nb, _)| !ordered[nb])
+                        .count();
+                    (
+                        !touches_last,
+                        !has_adj,
+                        if touches_last || has_adj {
+                            std::cmp::min(unord_deg, 1)
+                        } else {
+                            1
+                        },
+                        dom,
+                        std::cmp::Reverse(adj_ordered[at]),
+                        std::cmp::Reverse(self.left.edges[at].len()),
+                        at,
+                    )
+                })
+                .unwrap_or(0);
+            let picked = remaining.swap_remove(best_idx);
+            ordered[picked] = true;
+            for &(nb, _) in &self.left.edges[picked] {
+                adj_ordered[nb] += 1;
+            }
+            free.push(picked);
+            last_picked = Some(picked);
+        }
         let choices = |from: usize| {
             let domain = &domains[self.colors[0][from]];
             let preferred = left_hints.get(from).map_or(0..0, |hint| {
