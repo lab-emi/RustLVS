@@ -19,4 +19,4 @@ rustlvs-netlist = { path = "crates/rustlvs-netlist" }
 rustlvs-reduce = { path = "crates/rustlvs-reduce" }
 rustlvs-match = { path = "crates/rustlvs-match" }
 rustlvs-erc = { path = "crates/rustlvs-erc" }
-rusteda-compute = { git = "https://github.com/lab-emi/RustEDA-Common.git", rev = "0007200bab257c2ba0dc90d2d1e247365975b4ad", features = ["metal"] }
+rusteda-compute = { git = "https://github.com/lab-emi/RustEDA-Common.git", rev = "7e6668c5328c332a1c5b2957c50d23065d934d53", features = ["metal"] }

@@ -24,8 +24,8 @@ Traditional open-source LVS pipelines rely on **Netgen** and **Magic** or **KLay
 
 - **4.38× Faster Than Netgen on 12,672-Device SRAM**: Verifies a full `64×32` 12,672-MOSFET SRAM macro in **18.55 ms** vs **81.19 ms** in Netgen 1.5.330, with deterministic parallel reading and cell reduction.
 - **30/30 Netgen Agreement & 60/60 Hostile Mutants Caught**: Matches **Netgen 1.5.330** across `30/30` CDL and powered-Verilog benchmarks spanning IHP SG13G2, SKY130A, and GF180MCU D, and catches **60 / 60** planted shorts, opens, pin swaps, device-size errors, and missing-transistor mutants with exact mismatch witnesses and integer-DBU layout coordinates.
-- **Direct GDSII LVS via In-Process `RustRCX`**: Accepts `--layout chip.gds` directly using in-process `rustrcx-gds` device extraction — eliminating Magic extraction scripts for native `rusteda flow run --verify native` signoff.
-- **Built-In Electrical Rule Checking (ERC) & Visual Overlays**: Checks floating gates, missing/wrong well ties, supply shorts, and interface mismatches (`--erc` / `--erc-schematic`), emitting `rusteda.v1` JSON and `rustlayout.overlay.v1` violation coordinates for `RustLayout`.
+- **Direct GDSII LVS via In-Process `RustRCX` & Metal 1-WL Refinement**: Accepts `--layout chip.gds` directly using in-process `rustrcx-gds` device extraction (honoring `--threads`, default `0` = all logical CPUs) — eliminating Magic extraction scripts for native `rusteda flow run --verify native` signoff. On large flat graphs (`V ≥ 4,096`), `--device auto` (default, honoring `$RUSTEDA_DEVICE` with guaranteed CPU fallback) accelerates 1-WL color refinement on Apple Metal GPU (**>2×** WL1 stage; **1.41×** vs 1T / **1.09×** vs 12T end-to-end on 36k MOSFET / 108.6k vertices at `622.4 ms`) before exact `BTreeMap` isomorphism closure.
+- **Built-In Electrical Rule Checking (ERC), Unified CLI & Visual Overlays**: Checks floating gates, missing/wrong well ties, supply shorts, and interface mismatches (`--erc` / `--erc-schematic`), with unified global `--device <auto|cpu|gpu|metal|cuda>`, `--threads 0`, `--format <text|json>`, case-insensitive PDK aliases (`ihp`/`sg13g2`, `sky130`, `gf180`), and `rustlayout.overlay.v1` violation coordinates for `RustLayout`.
 
 ---
 
@@ -40,6 +40,7 @@ All measurements come from live black-box cross-checks against **Netgen 1.5.330*
 | **12,672-FET `64×32` SRAM LVS** | **18.55 ms** | Netgen 1.5.330 (`81.19 ms`) | **4.38× faster** |
 | **Direct GDS LVS** (IHP inverter pass/fail) | **2 / 2** | KLayout 0.30.13 | **100% agreement** |
 | **Phase 10 3-PDK live campaign** (`15` SV-2017 chips) | Native GDS LVS | KLayout (`6/6`) & Magic+Netgen (`9/9`) | **0 false negatives** |
+| **36k-MOSFET flat LVS (`108.6k` vertices, M6)** | **622.4 ms** (Metal WL1) | `878.6 ms` (1T) / `676.3 ms` (12T) | **1.41× vs 1T · 1.09× vs 12T** (**>2×** WL1) |
 | **Thread determinism** (`1T / 2T / 4T`) | Identical JSON & overlay | Exact SHA-256 hashes | **Bit-exact** |
 
 ---
@@ -64,17 +65,21 @@ See [Architecture](docs/architecture.md), [CLI Reference](docs/cli.md), and [Ben
 # Build release CLI (Rust 1.100+, edition 2024)
 cargo build --release -p rustlvs-cli
 
-# Compare extracted CDL against powered structural Verilog + cell CDL + ERC
+# Compare extracted CDL against powered structural Verilog + cell CDL + ERC (--device auto & --threads 0 default)
 rustlvs compare --layout extracted.cdl --schematic powered.v \
   --top chip --cell-cdl cells.cdl --pdk ihp-sg13g2 \
-  --threads 4 --erc --json --out-overlay lvs-overlay.json
+  --erc --format json --out-overlay lvs-overlay.json
+
+# Flat LVS with automatic Metal GPU 1-WL color refinement on large circuits
+rustlvs compare --layout chip.spice --schematic ref.spice \
+  --pdk sky130 --flat --device auto --format json --verbose
 
 # Direct GDSII-to-SPICE device LVS (uses in-process RustRCX extraction)
 rustlvs compare --layout chip.gds --schematic design.spice \
-  --layout-top placed_chip --schematic-top design --pdk ihp-sg13g2 --json
+  --layout-top placed_chip --schematic-top design --pdk ihp-sg13g2 --format json
 
 # Standalone Electrical Rule Check (ERC)
-rustlvs erc --netlist extracted.cdl --top chip --json
+rustlvs erc --netlist extracted.cdl --top chip --pdk ihp --format json
 ```
 
 Exit codes: `0` (LVS/ERC match), `1` (mismatch or ERC finding), `2` (input failure, resource-limit exhaustion, or unverified result). JSON defaults to `"wall_ms": null` for byte-exact determinism; pass `--timing` to record wall time.
