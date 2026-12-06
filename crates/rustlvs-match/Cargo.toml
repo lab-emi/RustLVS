@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 rayon.workspace = true
+rusteda-compute.workspace = true
 rustlvs-netlist.workspace = true
 rustlvs-reduce.workspace = true
 serde.workspace = true

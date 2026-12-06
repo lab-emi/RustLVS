@@ -35,10 +35,10 @@ impl FromStr for Pdk {
     type Err = Error;
 
     fn from_str(name: &str) -> Result<Self> {
-        match name.to_ascii_lowercase().as_str() {
-            "ihp-sg13g2" => Ok(Self::IhpSg13g2),
-            "sky130a" => Ok(Self::Sky130A),
-            "gf180mcud" => Ok(Self::Gf180mcuD),
+        match name.trim().to_ascii_lowercase().as_str() {
+            "ihp" | "ihp-sg13g2" | "ihp_sg13g2" | "sg13g2" => Ok(Self::IhpSg13g2),
+            "sky130" | "sky130a" => Ok(Self::Sky130A),
+            "gf180" | "gf180mcu" | "gf180mcud" | "gf180mcu-d" => Ok(Self::Gf180mcuD),
             _ => Err(Error::new("unknown_pdk", format!("unknown PDK {name}"))),
         }
     }

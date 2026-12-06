@@ -1,7 +1,14 @@
 use crate::{Budget, Prepared};
+use rusteda_compute::device::{
+    DeviceChoice, DeviceDecision, PrecisionClass, TaskKind, WorkloadProfile, select_device,
+};
+use rusteda_compute::linalg::wl1_color_refinement;
 use rustlvs_netlist::{DeviceKind, Error, ResourceLimits, Result, Setup, Subckt, debit};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
+
+/// Minimum graph vertex count (per side) before attempting GPU-assisted CSR 1-WL shattering.
+pub(crate) const GPU_WL1_MIN_VERTS: usize = 4096;
 
 pub(crate) type Color = usize;
 type Edge = (usize, usize);
@@ -125,12 +132,123 @@ impl<'a> GraphPair<'a> {
 
     /// The topology colors are strict invariants. Geometry colors order candidates because a valid
     /// toleranced match can straddle a bucket boundary.
-    pub fn refine(&mut self, setup: &Setup, budget: &mut Budget<'_>) -> Result<bool> {
+    pub fn refine(
+        &mut self,
+        setup: &Setup,
+        budget: &mut Budget<'_>,
+        device: DeviceChoice,
+        cpu_threads: usize,
+    ) -> Result<(bool, Option<DeviceDecision>)> {
         if !balanced(&self.colors) {
-            return Ok(false);
+            return Ok((false, None));
         }
         let mut stable = self.singleton();
-        for _ in 0..budget.limits.max_wl_iters {
+        let mut gpu_decision: Option<DeviceDecision> = None;
+        let mut iters_used = 0usize;
+        let mut gpu_stabilized = false;
+
+        let n_verts = self.left.edges.len();
+        if !stable
+            && n_verts >= GPU_WL1_MIN_VERTS
+            && n_verts == self.right.edges.len()
+            && budget.limits.max_wl_iters > 0
+        {
+            let total_edges: usize = self
+                .left
+                .edges
+                .iter()
+                .chain(&self.right.edges)
+                .map(Vec::len)
+                .sum();
+            let profile = wl1_workload_profile(
+                n_verts,
+                total_edges,
+                budget.limits.max_wl_iters.min(8),
+                cpu_threads,
+            );
+            let decision = select_device(device, &profile)
+                .map_err(|err| Error::new("compute_device", err.to_string()))?;
+            let use_gpu = decision.uses_gpu();
+            gpu_decision = Some(decision);
+
+            if use_gpu
+                && n_verts.saturating_mul(2) <= u32::MAX as usize
+                && total_edges <= u32::MAX as usize
+            {
+                let (adj_ptr, adj_nbr, adj_role) = self.build_union_csr(total_edges);
+                let mut init_colors = vec![0u64; n_verts * 2];
+                while !stable && iters_used < budget.limits.max_wl_iters {
+                    debit(
+                        &mut budget.wl_work,
+                        self.work,
+                        budget.limits.max_wl_work,
+                        "max_wl_work",
+                    )?;
+                    let batch_rounds = (budget.limits.max_wl_iters - iters_used).min(16);
+                    for (i, &c) in self.colors[0].iter().enumerate() {
+                        init_colors[i] = c as u64 + 1;
+                    }
+                    for (i, &c) in self.colors[1].iter().enumerate() {
+                        init_colors[n_verts + i] = c as u64 + 1;
+                    }
+                    let hashed = wl1_color_refinement(
+                        &adj_ptr,
+                        &adj_nbr,
+                        &adj_role,
+                        &init_colors,
+                        batch_rounds,
+                        true,
+                    )
+                    .map_err(|err| Error::new("compute_gpu", err.to_string()))?;
+                    let old_count = count_colors(&self.colors);
+                    let mut keyed: Vec<(Color, u64, usize)> = Vec::with_capacity(n_verts * 2);
+                    for (i, &c) in self.colors[0].iter().enumerate() {
+                        keyed.push((c, hashed[i], i));
+                    }
+                    for (i, &c) in self.colors[1].iter().enumerate() {
+                        keyed.push((c, hashed[n_verts + i], n_verts + i));
+                    }
+                    keyed.sort_unstable_by_key(|&(c, h, _)| (c, h));
+                    let mut next_left = vec![0usize; n_verts];
+                    let mut next_right = vec![0usize; n_verts];
+                    let mut color_id = 0usize;
+                    let mut prev_key = (keyed[0].0, keyed[0].1);
+                    for &(c, h, idx) in &keyed {
+                        if (c, h) != prev_key {
+                            color_id += 1;
+                            prev_key = (c, h);
+                        }
+                        if idx < n_verts {
+                            next_left[idx] = color_id;
+                        } else {
+                            next_right[idx - n_verts] = color_id;
+                        }
+                    }
+                    let next = [next_left, next_right];
+                    let new_count = color_id + 1;
+                    self.colors = next;
+                    iters_used += batch_rounds;
+                    if !balanced(&self.colors) {
+                        return Ok((false, gpu_decision));
+                    }
+                    if self.singleton() {
+                        stable = true;
+                        break;
+                    }
+                    if new_count == old_count {
+                        gpu_stabilized = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        let remaining_iters = if !stable && gpu_stabilized {
+            budget.limits.max_wl_iters.saturating_sub(iters_used).max(1)
+        } else {
+            budget.limits.max_wl_iters.saturating_sub(iters_used)
+        };
+        for _ in 0..remaining_iters {
             if stable {
                 break;
             }
@@ -144,7 +262,7 @@ impl<'a> GraphPair<'a> {
             stable = count_colors(&next) == count_colors(&self.colors);
             self.colors = next;
             if !balanced(&self.colors) {
-                return Ok(false);
+                return Ok((false, gpu_decision));
             }
             stable |= self.singleton();
         }
@@ -154,7 +272,7 @@ impl<'a> GraphPair<'a> {
         if !self.singleton() {
             self.pair_refinement(budget)?;
             if !balanced(&self.colors) {
-                return Ok(false);
+                return Ok((false, gpu_decision));
             }
             if !self.singleton() {
                 let mut palette = Palette::new();
@@ -179,7 +297,31 @@ impl<'a> GraphPair<'a> {
                 }
             }
         }
-        Ok(true)
+        Ok((true, gpu_decision))
+    }
+
+    fn build_union_csr(&self, total_edges: usize) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
+        let n = self.left.edges.len();
+        let mut adj_ptr = Vec::with_capacity(2 * n + 1);
+        let mut adj_nbr = Vec::with_capacity(total_edges);
+        let mut adj_role = Vec::with_capacity(total_edges);
+        adj_ptr.push(0u32);
+        for edges in &self.left.edges {
+            for &(nb, role) in edges {
+                adj_nbr.push(nb as u32);
+                adj_role.push(role as u32);
+            }
+            adj_ptr.push(adj_nbr.len() as u32);
+        }
+        let offset = n as u32;
+        for edges in &self.right.edges {
+            for &(nb, role) in edges {
+                adj_nbr.push(offset + nb as u32);
+                adj_role.push(role as u32);
+            }
+            adj_ptr.push(adj_nbr.len() as u32);
+        }
+        (adj_ptr, adj_nbr, adj_role)
     }
 
     fn singleton(&self) -> bool {
@@ -582,6 +724,33 @@ fn geometry_seeds(
             palette.color((color, properties))
         })
         .collect()
+}
+
+pub(crate) fn wl1_workload_profile(
+    verts_per_side: usize,
+    total_edges: usize,
+    rounds: usize,
+    cpu_threads: usize,
+) -> WorkloadProfile {
+    let total_verts = verts_per_side.saturating_mul(2).max(1) as u64;
+    let avg_deg = (total_edges as f64) / (total_verts as f64);
+    let ws = total_verts
+        .saturating_mul(24)
+        .saturating_add((total_edges as u64).saturating_mul(8));
+    WorkloadProfile {
+        task: TaskKind::LvsWl1,
+        elements: total_verts,
+        parallel_width: total_verts,
+        sync_barriers: rounds.max(1) as u64,
+        ops_per_elem_barrier: avg_deg * 140.0 + 120.0,
+        bytes_per_elem_barrier: avg_deg * 48.0 + 64.0,
+        transfer_bytes: ws,
+        working_set_bytes: ws,
+        precision: PrecisionClass::Int32,
+        gpu_kernel_available: cfg!(target_os = "macos"),
+        cpu_threads,
+        gpu_warm: false,
+    }
 }
 
 pub(crate) fn check_initial_size(a: &Subckt, b: &Subckt, limits: &ResourceLimits) -> Result<()> {

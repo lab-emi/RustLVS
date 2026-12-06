@@ -7,6 +7,8 @@ license.workspace = true
 
 [dependencies]
 clap.workspace = true
+rayon.workspace = true
+rusteda-compute.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true

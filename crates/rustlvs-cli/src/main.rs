@@ -2,8 +2,9 @@
 
 mod layout;
 
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use layout::Extraction;
+use rusteda_compute::device::{DeviceChoice, DeviceDecision, WorkloadProfile, select_device};
 use rustlvs_erc::{Issue, Severity};
 use rustlvs_match::{Mismatch, Options, Verdict, compare};
 use rustlvs_netlist::{
@@ -17,12 +18,80 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
+const AFTER_HELP: &str = "\
+Getting Started:
+  # Compare a GDSII layout against a SPICE/CDL schematic:
+  rustlvs compare --layout chip.gds --schematic chip.spice --pdk ihp-sg13g2 --threads 0
+
+  # Flat LVS with Apple Metal GPU 1-WL color refinement (or auto) and JSON report:
+  rustlvs compare --layout chip.spice --schematic ref.spice --pdk sky130 --flat --device auto --format json --verbose
+
+  # Compare with electrical rule checks (ERC) and RustLayout overlay output:
+  rustlvs compare --layout chip.gds --schematic chip.v --pdk gf180 --cell-cdl stdcells.cdl --erc --out-overlay lvs.overlay.json
+
+  # Run standalone ERC on a SPICE or Verilog netlist:
+  rustlvs erc --netlist chip.spice --pdk ihp --format json";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum CliDevice {
+    Cpu,
+    Gpu,
+    Auto,
+    Metal,
+    Cuda,
+}
+
+impl From<CliDevice> for DeviceChoice {
+    fn from(value: CliDevice) -> Self {
+        match value {
+            CliDevice::Cpu => Self::Cpu,
+            CliDevice::Gpu => Self::Gpu,
+            CliDevice::Auto => Self::Auto,
+            CliDevice::Metal => Self::Metal,
+            CliDevice::Cuda => Self::Cuda,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+enum OutputFormat {
+    #[default]
+    Text,
+    Json,
+}
+
 #[derive(Parser)]
 #[command(
+    name = "rustlvs",
     version,
-    about = "Full-device layout vs. schematic and electrical rule verification"
+    about = "Full-device layout vs. schematic and electrical rule verification",
+    after_help = AFTER_HELP
 )]
 struct Application {
+    /// Compute accelerator (`cpu`, `gpu`, `auto`, `metal`, `cuda`; reads `$RUSTEDA_DEVICE` when omitted).
+    #[arg(long, value_enum, global = true)]
+    device: Option<CliDevice>,
+
+    /// Output format (`text` or `json`).
+    #[arg(long, value_enum, default_value_t = OutputFormat::Text, global = true)]
+    format: OutputFormat,
+
+    /// Emit structured JSON output (alias for `--format json`).
+    #[arg(long, global = true)]
+    json: bool,
+
+    /// Worker thread budget (`0` = all logical CPUs, default: 0).
+    #[arg(long, global = true, default_value_t = 0, value_parser = clap::value_parser!(u32).range(0..=256))]
+    threads: u32,
+
+    /// Suppress non-essential status output.
+    #[arg(short, long, global = true)]
+    quiet: bool,
+
+    /// Print verbose diagnostics (including accelerator selection) to stderr.
+    #[arg(short, long, global = true)]
+    verbose: bool,
+
     #[command(subcommand)]
     command: Operation,
 }
@@ -37,6 +106,7 @@ enum Operation {
 
 #[derive(Args)]
 struct Common {
+    /// Target PDK (`ihp-sg13g2`, `sky130A`, `gf180mcuD`; accepts aliases such as `ihp`, `sky130`, `gf180`).
     #[arg(long, default_value = "ihp-sg13g2")]
     pdk: Pdk,
     #[arg(long)]
@@ -46,8 +116,6 @@ struct Common {
     limits: Option<PathBuf>,
     #[arg(long)]
     top: Option<String>,
-    #[arg(long)]
-    json: bool,
     /// Include observed elapsed time in JSON.
     #[arg(long)]
     timing: bool,
@@ -75,8 +143,6 @@ struct CompareArgs {
     erc_schematic: bool,
     #[arg(long)]
     out_overlay: Option<PathBuf>,
-    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=256))]
-    threads: u32,
 }
 
 #[derive(Args)]
@@ -96,6 +162,25 @@ impl Operation {
     }
 }
 
+struct GlobalOpts {
+    device: DeviceChoice,
+    json: bool,
+    threads: usize,
+    quiet: bool,
+    verbose: bool,
+}
+
+fn resolve_threads(raw: u32) -> usize {
+    if raw == 0 {
+        std::thread::available_parallelism()
+            .map(usize::from)
+            .unwrap_or(1)
+            .clamp(1, 256)
+    } else {
+        raw as usize
+    }
+}
+
 #[derive(Serialize)]
 struct Report {
     schema: &'static str,
@@ -108,6 +193,8 @@ struct Report {
     nets_schematic: usize,
     mismatches: Vec<Mismatch>,
     erc_issues: Vec<ReportIssue>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    device: Option<&'static str>,
     wall_ms: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<Error>,
@@ -133,6 +220,7 @@ impl Report {
             nets_schematic: 0,
             mismatches: Vec::new(),
             erc_issues: Vec::new(),
+            device: None,
             wall_ms: None,
             error: None,
         }
@@ -151,22 +239,45 @@ impl Report {
 
 fn main() -> ExitCode {
     let app = Application::parse();
+    let opts = GlobalOpts {
+        device: DeviceChoice::resolve_cli(app.device.map(DeviceChoice::from)),
+        json: app.json || app.format == OutputFormat::Json,
+        threads: resolve_threads(app.threads),
+        quiet: app.quiet,
+        verbose: app.verbose && !app.quiet,
+    };
     let common = app.command.common();
     let started = Instant::now();
     let mut report = Report::new();
-    if let Err(error) = run(&app.command, &mut report) {
-        report.verdict = Verdict::Unverified;
-        report.error = Some(error);
+    match run(&app.command, &opts, &mut report) {
+        Ok(decision) => {
+            if let Some(decision) = decision {
+                report.device = Some(decision.selected.name());
+                if opts.verbose {
+                    eprintln!("[rustlvs] {}", decision.summary_line());
+                }
+            }
+        }
+        Err(error) => {
+            report.verdict = Verdict::Unverified;
+            report.error = Some(error);
+        }
     }
     report.ok = report.verdict == Verdict::Pass;
-    if common.timing || !common.json {
+    if common.timing || !opts.json {
         report.wall_ms = Some(started.elapsed().as_secs_f64() * 1000.0);
     }
     let mut stdout = io::stdout().lock();
-    let output = if common.json {
+    let output = if opts.json {
         serde_json::to_writer(&mut stdout, &report)
             .map_err(io::Error::other)
             .and_then(|()| writeln!(stdout))
+    } else if opts.quiet {
+        if let Some(error) = &report.error {
+            writeln!(io::stderr().lock(), "{error}")
+        } else {
+            Ok(())
+        }
     } else {
         write_human(&mut stdout, &report)
     };
@@ -181,7 +292,11 @@ fn main() -> ExitCode {
     })
 }
 
-fn run(operation: &Operation, report: &mut Report) -> Result<()> {
+fn run(
+    operation: &Operation,
+    opts: &GlobalOpts,
+    report: &mut Report,
+) -> Result<Option<DeviceDecision>> {
     let common = operation.common();
     let limits = match &common.limits {
         Some(path) => {
@@ -197,25 +312,28 @@ fn run(operation: &Operation, report: &mut Report) -> Result<()> {
         None => common.pdk.setup()?,
     };
     match operation {
-        Operation::Compare(args) => run_compare(args, &setup, &limits, report),
+        Operation::Compare(args) => run_compare(args, opts, &setup, &limits, report),
         Operation::Erc(args) => {
+            let decision = select_device(opts.device, &WorkloadProfile::serial_or_io(opts.threads))
+                .map_err(|err| Error::new("compute_device", err.to_string()))?;
             let circuit = schematic(&args.netlist, &args.common.cell_cdl, &setup, &limits)?;
             let result = rustlvs_erc::check(&circuit, args.common.top.as_deref(), &setup, &limits)?;
             report.devices_layout = result.devices;
             report.nets_layout = result.nets;
             report.verdict = Verdict::Pass;
             report.set_issues("layout", result.issues);
-            Ok(())
+            Ok(Some(decision))
         }
     }
 }
 
 fn run_compare(
     args: &CompareArgs,
+    opts: &GlobalOpts,
     setup: &Setup,
     limits: &ResourceLimits,
     report: &mut Report,
-) -> Result<()> {
+) -> Result<Option<DeviceDecision>> {
     if let Some(path) = &args.out_overlay {
         guard_output(path, args)?;
     }
@@ -226,11 +344,11 @@ fn run_compare(
         setup,
         limits,
         top: layout_top,
-        threads: args.threads as usize,
+        threads: opts.threads,
     };
     let left = || layout::load(&args.layout, &extraction);
     let right = || schematic(&args.schematic, &args.common.cell_cdl, setup, limits);
-    let (layout, schematic) = if args.threads == 1 {
+    let (layout, schematic) = if opts.threads == 1 {
         (left()?, right()?)
     } else {
         std::thread::scope(|scope| {
@@ -255,7 +373,8 @@ fn run_compare(
         setup,
         limits,
         flat: args.flat || layout.requires_flat_comparison,
-        threads: args.threads as usize,
+        threads: opts.threads,
+        device: opts.device,
     };
     let outcome = compare(&layout.circuit, &schematic, &options);
     report.verdict = outcome.verdict;
@@ -301,7 +420,7 @@ fn run_compare(
                 .unwrap_or(setup.dbu_per_micron),
         )?;
     }
-    Ok(())
+    Ok(outcome.device_decision)
 }
 
 fn schematic(
@@ -458,4 +577,78 @@ fn write_human(out: &mut impl Write, report: &Report) -> io::Result<()> {
         )?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    #[test]
+    fn binary_name_in_version_is_rustlvs() {
+        let cmd = Application::command();
+        assert_eq!(cmd.get_name(), "rustlvs");
+        assert!(cmd.render_version().starts_with("rustlvs "));
+    }
+
+    #[test]
+    fn parses_pdk_aliases_and_global_flags_for_compare_and_erc() {
+        for (raw, expected) in [
+            ("ihp", Pdk::IhpSg13g2),
+            ("IHP-SG13G2", Pdk::IhpSg13g2),
+            ("sky130", Pdk::Sky130A),
+            ("sky130a", Pdk::Sky130A),
+            ("sky130A", Pdk::Sky130A),
+            ("gf180", Pdk::Gf180mcuD),
+            ("gf180mcu", Pdk::Gf180mcuD),
+            ("gf180mcuD", Pdk::Gf180mcuD),
+            ("gf180mcu-d", Pdk::Gf180mcuD),
+        ] {
+            let parsed: Pdk = raw.parse().unwrap_or_else(|e| panic!("{raw}: {e}"));
+            assert_eq!(parsed, expected);
+        }
+
+        let cmp = Application::try_parse_from([
+            "rustlvs",
+            "compare",
+            "--layout",
+            "a.gds",
+            "--schematic",
+            "a.spice",
+            "--pdk",
+            "gf180mcu-d",
+            "--device",
+            "auto",
+            "--format",
+            "json",
+            "--threads",
+            "0",
+            "-v",
+        ])
+        .expect("compare flags should parse");
+        assert_eq!(cmp.device, Some(CliDevice::Auto));
+        assert_eq!(cmp.format, OutputFormat::Json);
+        assert_eq!(cmp.threads, 0);
+        assert!(resolve_threads(cmp.threads) >= 1);
+        assert!(cmp.verbose);
+
+        let erc = Application::try_parse_from([
+            "rustlvs",
+            "erc",
+            "--netlist",
+            "a.spice",
+            "--pdk",
+            "sky130",
+            "--threads",
+            "0",
+            "--device",
+            "cpu",
+            "--json",
+            "-q",
+        ])
+        .expect("erc global flags should parse");
+        assert_eq!(erc.threads, 0);
+        assert!(erc.json);
+        assert!(erc.quiet);
+    }
 }

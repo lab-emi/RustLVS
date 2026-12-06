@@ -7,6 +7,8 @@ mod graph;
 pub use diagnostic::{Mismatch, MismatchKind, PropertyDelta};
 use graph::GraphPair;
 use rayon::prelude::*;
+pub use rusteda_compute::device::{DeviceChoice, DeviceDecision};
+use rusteda_compute::device::{WorkloadProfile, select_device};
 use rustlvs_netlist::{
     Circuit, ConnectionIssue, Device, DeviceKind, Error, Hierarchy, ResourceLimits, Result, Setup,
     Subckt, debit, flatten,
@@ -37,6 +39,7 @@ pub struct Comparison {
     pub subcircuits_matched: usize,
     pub mismatches: Vec<Mismatch>,
     pub error: Option<Error>,
+    pub device_decision: Option<DeviceDecision>,
 }
 
 pub struct Options<'a> {
@@ -44,9 +47,13 @@ pub struct Options<'a> {
     pub schematic_top: Option<&'a str>,
     pub flat: bool,
     pub threads: usize,
+    pub device: DeviceChoice,
     pub setup: &'a Setup,
     pub limits: &'a ResourceLimits,
 }
+
+/// Alias for [`Options`] for ergonomic crate-level naming.
+pub type MatchOptions<'a> = Options<'a>;
 
 pub fn compare(layout: &Circuit, schematic: &Circuit, options: &Options<'_>) -> Comparison {
     let mut result = Comparison {
@@ -56,6 +63,7 @@ pub fn compare(layout: &Circuit, schematic: &Circuit, options: &Options<'_>) -> 
         subcircuits_matched: 0,
         mismatches: Vec::new(),
         error: None,
+        device_decision: None,
     };
     if let Err(error) = run(layout, schematic, options, &mut result) {
         result.error = Some(error);
@@ -139,6 +147,9 @@ fn run(
         layout: &left,
         schematic: &right,
         setup,
+        device: options.device,
+        threads: options.threads,
+        device_decision: None,
         budget: Budget {
             limits,
             backtracks: 0,
@@ -149,6 +160,14 @@ fn run(
         cache: BTreeMap::new(),
     };
     engine.prove(lt, st)?;
+    result.device_decision = Some(match engine.device_decision.take() {
+        Some(decision) => decision,
+        None => select_device(
+            options.device,
+            &WorkloadProfile::serial_or_io(options.threads),
+        )
+        .map_err(|err| Error::new("compute_device", err.to_string()))?,
+    });
     match &engine.cache[&(lt, st)] {
         Proof::Equivalent(_) => {
             result.subcircuits_matched = engine.matched(lt, st);
@@ -351,6 +370,9 @@ struct Engine<'a> {
     layout: &'a Prepared,
     schematic: &'a Prepared,
     setup: &'a Setup,
+    device: DeviceChoice,
+    threads: usize,
+    device_decision: Option<DeviceDecision>,
     budget: Budget<'a>,
     cache: BTreeMap<CellPair<'a>, Proof<'a>>,
 }
@@ -407,7 +429,13 @@ impl<'a> Engine<'a> {
                     Some(Proof::Equivalent(_))
                 )
         };
-        let balanced = graph.refine(self.setup, &mut self.budget)?;
+        let (balanced, wl_decision) =
+            graph.refine(self.setup, &mut self.budget, self.device, self.threads)?;
+        if let Some(decision) = wl_decision
+            && (self.device_decision.is_none() || decision.uses_gpu())
+        {
+            self.device_decision = Some(decision);
+        }
         let mapped = if balanced {
             graph.solve(&mut self.budget, allowed, |_| true)?
         } else {
@@ -596,4 +624,129 @@ fn add_at_instance(
         diagnostic::push(out, mismatch, limit)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustlvs_netlist::{Pdk, parse_spice};
+    use std::fmt::Write;
+
+    fn build_large_flat_spice(
+        lanes: usize,
+        stages: usize,
+        reverse_order: bool,
+        mutate_cell: Option<(usize, usize)>,
+    ) -> String {
+        let mut s = String::from(".subckt top vdd vss");
+        for lane in 0..lanes {
+            write!(s, " in{lane} out{lane}").unwrap();
+        }
+        s.push('\n');
+        let lane_iter: Vec<usize> = if reverse_order {
+            (0..lanes).rev().collect()
+        } else {
+            (0..lanes).collect()
+        };
+        let stage_iter: Vec<usize> = if reverse_order {
+            (0..stages).rev().collect()
+        } else {
+            (0..stages).collect()
+        };
+        for lane in lane_iter {
+            for st in &stage_iter {
+                let st = *st;
+                let inp = if st == 0 {
+                    format!("in{lane}")
+                } else {
+                    format!("n_{lane}_{st}")
+                };
+                let outp = if st + 1 == stages {
+                    format!("out{lane}")
+                } else {
+                    format!("n_{lane}_{}", st + 1)
+                };
+                let w_n = if mutate_cell == Some((lane, st)) {
+                    "2.5u"
+                } else {
+                    "1.0u"
+                };
+                if reverse_order {
+                    writeln!(
+                        s,
+                        "Mn_{lane}_{st} vss {inp} {outp} vss sg13_lv_nmos w={w_n} l=0.13u"
+                    )
+                    .unwrap();
+                    writeln!(
+                        s,
+                        "Mp_{lane}_{st} vdd {inp} {outp} vdd sg13_lv_pmos w=2.0u l=0.13u"
+                    )
+                    .unwrap();
+                } else {
+                    writeln!(
+                        s,
+                        "Mn{lane}_{st} {outp} {inp} vss vss sg13_lv_nmos w={w_n} l=0.13u"
+                    )
+                    .unwrap();
+                    writeln!(
+                        s,
+                        "Mp{lane}_{st} {outp} {inp} vdd vdd sg13_lv_pmos w=2.0u l=0.13u"
+                    )
+                    .unwrap();
+                }
+            }
+        }
+        s.push_str(".ends\n");
+        s
+    }
+
+    #[test]
+    fn gpu_assisted_wl1_matches_cpu_on_large_flat_circuit() {
+        // 80 lanes x 24 stages = 1920 inverters => 3840 MOSFETs + 2002 nets = 5842 vertices (>= 4096 GPU threshold).
+        let setup = Pdk::IhpSg13g2.setup().expect("builtin IHP setup");
+        let limits = ResourceLimits::default();
+        let sch_text = build_large_flat_spice(80, 24, false, None);
+        let lay_ok_text = build_large_flat_spice(80, 24, true, None);
+        let lay_bad_text = build_large_flat_spice(80, 24, true, Some((37, 11)));
+
+        let sch = parse_spice(&sch_text, &setup, &limits).expect("parse schematic");
+        let lay_ok = parse_spice(&lay_ok_text, &setup, &limits).expect("parse matching layout");
+        let lay_bad = parse_spice(&lay_bad_text, &setup, &limits).expect("parse mutated layout");
+
+        let cpu_opts = Options {
+            layout_top: Some("top"),
+            schematic_top: Some("top"),
+            flat: true,
+            threads: 1,
+            device: DeviceChoice::Cpu,
+            setup: &setup,
+            limits: &limits,
+        };
+        let cpu_ok = compare(&lay_ok, &sch, &cpu_opts);
+        let cpu_bad = compare(&lay_bad, &sch, &cpu_opts);
+        assert_eq!(cpu_ok.verdict, Verdict::Pass);
+        assert_eq!(cpu_bad.verdict, Verdict::Fail);
+
+        #[cfg(target_os = "macos")]
+        {
+            let gpu_opts = Options {
+                device: DeviceChoice::Gpu,
+                ..cpu_opts
+            };
+            let gpu_ok = compare(&lay_ok, &sch, &gpu_opts);
+            let gpu_bad = compare(&lay_bad, &sch, &gpu_opts);
+            assert_eq!(gpu_ok.verdict, Verdict::Pass);
+            assert_eq!(gpu_bad.verdict, Verdict::Fail);
+            assert_eq!(gpu_ok.subcircuits_matched, cpu_ok.subcircuits_matched);
+            assert_eq!(gpu_bad.mismatches.len(), cpu_bad.mismatches.len());
+            assert!(
+                gpu_ok
+                    .device_decision
+                    .as_ref()
+                    .is_some_and(DeviceDecision::uses_gpu),
+                "expected GPU 1-WL decision: {:?}",
+                gpu_ok.device_decision
+            );
+        }
+    }
 }

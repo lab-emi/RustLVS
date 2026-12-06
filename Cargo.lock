@@ -83,6 +83,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "bytemuck"
+version = "1.25.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "95832e849adfb21180ccb6826a99da14e5d266ae5c2e668e1602cf234f153797"
+dependencies = [
+ "bytemuck_derive",
+]
+
+[[package]]
+name = "bytemuck_derive"
+version = "1.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a1f896587b6f2c069c73d2f0913e2d590c3990285cd2f0b6aa02b786b4c679c"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn",
+]
+
+[[package]]
 name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -398,9 +418,28 @@ dependencies = [
 
 [[package]]
 name = "rustc-hash"
-version = "2.1.4"
+version = "2.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ca420ddf5554e546a707e0ecb8bd311d505ee00b40982a7064b8bdc48aa59336"
+checksum = "94300abf3f1ae2e2b8ffb7b58043de3d399c73fa6f4b73826402a5c457614dbe"
+
+[[package]]
+name = "rusteda-compute"
+version = "0.1.0"
+source = "git+https://github.com/lab-emi/RustEDA-Common.git?rev=0871415cc674a65052f7ef5f52589fff023c9034#0871415cc674a65052f7ef5f52589fff023c9034"
+dependencies = [
+ "bytemuck",
+ "rayon",
+ "rusteda-core",
+]
+
+[[package]]
+name = "rusteda-core"
+version = "0.1.0"
+source = "git+https://github.com/lab-emi/RustEDA-Common.git?rev=0871415cc674a65052f7ef5f52589fff023c9034#0871415cc674a65052f7ef5f52589fff023c9034"
+dependencies = [
+ "bytemuck",
+ "rustc-hash",
+]
 
 [[package]]
 name = "rustix"
@@ -420,6 +459,8 @@ name = "rustlvs-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "rayon",
+ "rusteda-compute",
  "rustlvs-erc",
  "rustlvs-match",
  "rustlvs-netlist",
@@ -444,6 +485,7 @@ name = "rustlvs-match"
 version = "0.1.0"
 dependencies = [
  "rayon",
+ "rusteda-compute",
  "rustlvs-netlist",
  "rustlvs-reduce",
  "serde",

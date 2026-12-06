@@ -71,7 +71,13 @@ impl GdsLayout<'_> {
         config.extraction.cell = options.top.map(str::to_owned);
         config.extraction.port_labels = rustrcx_gds::PortLabelMode::Top;
         config.limits.max_input_bytes = options.limits.max_bytes.min(256 << 20);
-        let extracted = rustrcx_gds::extract_gds_file_hierarchical(self.0, &stack, &config)
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(options.threads.max(1))
+            .thread_name(|worker| format!("rustlvs-extract-{worker}"))
+            .build()
+            .map_err(|err| Error::new("worker_start", err.to_string()))?;
+        let extracted = pool
+            .install(|| rustrcx_gds::extract_gds_file_hierarchical(self.0, &stack, &config))
             .map_err(|err| Error::new("layout_extraction", format!("rustrcx-gds: {err}")))?;
         let mut spice = Vec::new();
         extracted.write_spice(&mut spice).map_err(extraction_io)?;
