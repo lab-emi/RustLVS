@@ -191,15 +191,24 @@ impl<'a> GraphPair<'a> {
                     for (i, &c) in self.colors[1].iter().enumerate() {
                         init_colors[n_verts + i] = c as u64 + 1;
                     }
-                    let hashed = wl1_color_refinement(
+                    let hashed = match wl1_color_refinement(
                         &adj_ptr,
                         &adj_nbr,
                         &adj_role,
                         &init_colors,
                         batch_rounds,
                         true,
-                    )
-                    .map_err(|err| Error::new("compute_gpu", err.to_string()))?;
+                    ) {
+                        Ok(h) => h,
+                        Err(_) if device.allows_cpu_fallback() => {
+                            if let Some(ref mut dec) = gpu_decision {
+                                dec.selected = rusteda_compute::BackendKind::Cpu;
+                                dec.reason = "gpu_runtime_fallback_to_cpu".into();
+                            }
+                            break;
+                        }
+                        Err(err) => return Err(Error::new("compute_gpu", err.to_string())),
+                    };
                     let old_count = count_colors(&self.colors);
                     let mut keyed: Vec<(Color, u64, usize)> = Vec::with_capacity(n_verts * 2);
                     for (i, &c) in self.colors[0].iter().enumerate() {
