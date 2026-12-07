@@ -20,3 +20,7 @@ rustlvs-reduce = { path = "crates/rustlvs-reduce" }
 rustlvs-match = { path = "crates/rustlvs-match" }
 rustlvs-erc = { path = "crates/rustlvs-erc" }
 rusteda-compute = { git = "https://github.com/lab-emi/RustEDA-Common.git", rev = "7e6668c5328c332a1c5b2957c50d23065d934d53", features = ["metal"] }
+
+[profile.release]
+debug = "line-tables-only"
+lto = "thin"

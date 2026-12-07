@@ -1,6 +1,6 @@
 ---
 title: RustLVS — Pure-Rust Hierarchical Device-Level LVS & ERC
-description: Clean-room pure-Rust Layout-Versus-Schematic (LVS) and Electrical Rule Checking (ERC) engine for GDSII, SPICE/CDL, and powered Verilog across IHP SG13G2, SKY130A, and GF180MCU D. 4.38x faster than Netgen.
+description: Clean-room pure-Rust Layout-Versus-Schematic (LVS) and Electrical Rule Checking (ERC) engine for GDSII, SPICE/CDL, and powered Verilog across IHP SG13G2, SKY130A, and GF180MCU D — 12.7x–14.2x faster full-chip GDS LVS than KLayout+Netgen.
 ---
 
 # RustLVS
@@ -18,10 +18,11 @@ Clean-room, 100% pure-Rust hierarchical device-level Layout-Versus-Schematic (LV
 
 | Verification Metric | RustLVS | External Oracle | Result |
 | --- | ---: | ---: | --- |
+| **Full-chip IHP GDS LVS** (`sha256` / `picorv32` / `aes`, `88k–190k` devs) | **2.39 / 5.05 / 5.83 s** | KLayout ext + Netgen (`34.0 / 64.1 / 82.2 s`) | **12.7×–14.2× faster**, `0` mism. |
+| **Full-chip SKY130A GDS LVS** (`sha256_core`, `89.0k` devs) | **2.58 s** | Magic + Netgen (`4.64 s` compare alone) | **PASS** (`Circuits match uniquely.`) |
 | **3-PDK LVS parity** (CDL + powered Verilog) | **30 / 30** | Netgen 1.5.330 | **100% agreement** |
 | **Hostile mutant detection** | **60 / 60 caught** | Exact witnesses + DBU XY | **0 false passes** |
 | **12,672-FET SRAM LVS** | **18.55 ms** | Netgen 1.5.330 (`81.19 ms`) | **4.38× faster** |
-| **Phase 10 3-PDK GDS LVS** (`15` chips) | Native in-process `RustRCX` | KLayout (`6/6`) + Netgen (`9/9`) | **0 false negatives** |
 | **Determinism** (`1T / 2T / 4T`) | Identical JSON & overlay | Exact SHA-256 | **Bit-exact** |
 
 ## When to Use RustLVS
