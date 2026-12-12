@@ -281,7 +281,7 @@ fn port_roles(interface: Option<&Vec<String>>, role: &str, width: usize) -> Resu
     if let Some(ports) = interface
         && !ports.iter().any(|port| port == role)
     {
-        let bits: Vec<_> = ports
+        let mut bits: Vec<_> = ports
             .iter()
             .filter(|port| {
                 port.strip_prefix(role)
@@ -289,6 +289,19 @@ fn port_roles(interface: Option<&Vec<String>>, role: &str, width: usize) -> Resu
             })
             .cloned()
             .collect();
+        if bits.is_empty() && width > 1 {
+            bits = ports
+                .iter()
+                .filter(|port| {
+                    port.strip_prefix(role)
+                        .and_then(|suffix| suffix.strip_prefix('_'))
+                        .is_some_and(|digits| {
+                            !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+                        })
+                })
+                .cloned()
+                .collect();
+        }
         if !bits.is_empty() {
             if bits.len() == width {
                 return Ok(bits);
