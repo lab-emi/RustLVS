@@ -1,0 +1,4 @@
+file,sha256,role
+fixtures/pdk/gf180mcuD-lvs-setup.json,465094f8c9af1c00e08062279550109edf76742a82cdf320c96c4ce2e236a2d9,device normalization and comparison policy
+fixtures/pdk/ihp-sg13g2-lvs-setup.json,ef330b924bd46ef8166dfa9029561b21ccc23dcf54cc09c30ec486e253189049,device normalization and comparison policy
+fixtures/pdk/sky130A-lvs-setup.json,abbea4a112882e9dddc24a5b3fb23fb740a2d941a4429a27cc13ae02992794f0,device normalization and comparison policy

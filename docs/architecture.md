@@ -1,11 +1,11 @@
 ---
 title: RustLVS Architecture
-description: Five-crate pure-Rust LVS and ERC architecture covering bipartite net-device IR, parallel MOS finger reduction, hierarchical isomorphism, and RustRCX GDS integration.
+description: Five-crate Rust LVS and ERC architecture covering bipartite net-device IR, parallel MOS finger reduction, hierarchical isomorphism, and RustRCX GDS integration.
 ---
 
 # Architecture
 
-`RustLVS` is structured as five clean-room Rust crates (Rust 1.100+, edition 2024, Apache-2.0):
+`RustLVS` is structured as five Rust crates (Rust 1.100+, edition 2024, Apache-2.0):
 
 | Crate | Core Responsibility |
 | --- | --- |

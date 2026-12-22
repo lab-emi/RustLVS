@@ -1,0 +1,59 @@
+{
+  "schema": "rustlvs.sky130-history.v1",
+  "status": "historical",
+  "design": "sky130_sha256_core",
+  "runs": [
+    {
+      "batch": "four_design",
+      "mode": "rusteda_auto",
+      "gds_sha256": "62580269f1c64cae85e96d197c3bfa7fbd52352136d04c5144fd7d509b177840",
+      "step_sha256": "5eeae061865ba427e91dd0e1b7ca1cf7600a8453d6cb256026259a752a5e6cba",
+      "report_sha256": "48ab290cd6bfc406e3ce5f851e0a84013404fce5b7dca02daef61d0b8714439e",
+      "counts": {
+        "devices_layout": 89043,
+        "devices_schematic": 89043,
+        "nets_layout": 40070,
+        "nets_schematic": 40070
+      }
+    },
+    {
+      "batch": "four_design",
+      "mode": "rusteda_cpu",
+      "gds_sha256": "62580269f1c64cae85e96d197c3bfa7fbd52352136d04c5144fd7d509b177840",
+      "step_sha256": "493d87f7747ac2f3d5afb9465b3c315641dc30260cdd0dd37d0b032773e81dba",
+      "report_sha256": "48ab290cd6bfc406e3ce5f851e0a84013404fce5b7dca02daef61d0b8714439e",
+      "counts": {
+        "devices_layout": 89043,
+        "devices_schematic": 89043,
+        "nets_layout": 40070,
+        "nets_schematic": 40070
+      }
+    },
+    {
+      "batch": "sky130_recheck",
+      "mode": "rusteda_auto",
+      "gds_sha256": "6ca5fe1c0183f9ecf3d0f9b12e87878efe78d9619a365769d80a8cd4cae04a30",
+      "step_sha256": "b7cdf845d68244a8f2c790f0762a09551cf9989924f1fea5597588f89db3766a",
+      "report_sha256": "5f3ed415d048d3a04302aad72285a38864ce2f4c0a360c9fc07086cb66eed2ea",
+      "counts": {
+        "devices_layout": 89053,
+        "devices_schematic": 89053,
+        "nets_layout": 40076,
+        "nets_schematic": 40076
+      }
+    },
+    {
+      "batch": "sky130_recheck",
+      "mode": "rusteda_cpu",
+      "gds_sha256": "6ca5fe1c0183f9ecf3d0f9b12e87878efe78d9619a365769d80a8cd4cae04a30",
+      "step_sha256": "bf1a63cfcf7f1efe12d230ee9870c9d06955161b19e4f7c4eea08ee035dcf606",
+      "report_sha256": "5f3ed415d048d3a04302aad72285a38864ce2f4c0a360c9fc07086cb66eed2ea",
+      "counts": {
+        "devices_layout": 89053,
+        "devices_schematic": 89053,
+        "nets_layout": 40076,
+        "nets_schematic": 40076
+      }
+    }
+  ]
+}
