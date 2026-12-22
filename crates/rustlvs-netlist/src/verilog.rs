@@ -64,18 +64,14 @@ pub fn parse_verilog(
         .cells
         .iter()
         .map(|(name, cell)| {
-            (
-                name.clone(),
-                cell.ports
-                    .iter()
-                    .map(|port| port.name.clone())
-                    .collect::<Vec<_>>(),
-            )
+            let ports = cell.ports.iter().map(|port| port.name.clone()).collect();
+            let vectors = BTreeMap::new();
+            (name.clone(), Interface { ports, vectors })
         })
         .chain(
             modules
                 .iter()
-                .map(|(name, module)| (name.clone(), module.port_bits())),
+                .map(|(name, module)| (name.clone(), module.interface())),
         )
         .collect();
     let referenced: BTreeSet<_> = modules
@@ -112,7 +108,84 @@ struct Instance {
     connections: BTreeMap<String, Vec<String>>,
 }
 
+/// The ports that a Verilog instance of a cell connects to by name.
+struct Interface {
+    ports: Vec<String>,
+    /// Bits of each vector port with a Verilog range, leftmost first.
+    vectors: BTreeMap<String, Vec<String>>,
+}
+
+impl Interface {
+    /// Bits of vector port `role`, leftmost first, in the order a Verilog expression pairs with.
+    ///
+    /// A SPICE or CDL pin list states no range, and its order is only the author's choice. Its
+    /// bits are taken as `[msb:lsb]`, so the highest index is leftmost. A lone `role_3` is an
+    /// ordinary port, so only a vector connection reads sanitized names.
+    fn bits(&self, role: &str, width: usize) -> Result<Vec<String>> {
+        if let Some(bits) = self.vectors.get(role) {
+            return Ok(bits.clone());
+        }
+        let bus = |index: fn(&str) -> Option<Vec<i64>>| -> Vec<_> {
+            self.ports
+                .iter()
+                .filter_map(|port| Some((index(port.strip_prefix(role)?)?, port)))
+                .collect()
+        };
+        let mut bits = bus(bracketed);
+        if bits.is_empty() && width > 1 {
+            bits = bus(sanitized);
+        }
+        bits.sort_by(|(a, _), (b, _)| b.cmp(a));
+        for pair in bits.windows(2) {
+            let [(a, first), (b, second)] = pair else {
+                continue;
+            };
+            if a == b || a.len() != b.len() {
+                return Err(Error::new(
+                    "verilog_bus_order",
+                    format!("ports {first} and {second} give vector port {role} no single order"),
+                ));
+            }
+        }
+        Ok(bits.into_iter().map(|(_, port)| port.clone()).collect())
+    }
+}
+
+/// Index of a bus bit suffix such as `[3]`, `<3>` or `[1][3]`.
+fn bracketed(mut suffix: &str) -> Option<Vec<i64>> {
+    let mut index = Vec::new();
+    while !suffix.is_empty() {
+        let (digits, rest) = match suffix.strip_prefix('[') {
+            Some(rest) => rest.split_once(']')?,
+            None => suffix.strip_prefix('<')?.split_once('>')?,
+        };
+        index.push(digits.parse().ok()?);
+        suffix = rest;
+    }
+    (!index.is_empty()).then_some(index)
+}
+
+/// Index of a bus bit suffix that a SPICE writer sanitized to `_3`.
+fn sanitized(suffix: &str) -> Option<Vec<i64>> {
+    let digits = suffix.strip_prefix('_')?;
+    if !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    Some(vec![digits.parse().ok()?])
+}
+
 impl Module {
+    fn interface(&self) -> Interface {
+        Interface {
+            ports: self.port_bits(),
+            vectors: self
+                .ports
+                .iter()
+                .filter_map(|name| Some((name.clone(), self.signals.get(name)?.clone()?)))
+                .collect(),
+        }
+    }
+
     fn port_bits(&self) -> Vec<String> {
         self.ports.iter().flat_map(|name| self.bits(name)).collect()
     }
@@ -127,7 +200,7 @@ impl Module {
     fn compile(
         self,
         name: &str,
-        interfaces: &BTreeMap<String, Vec<String>>,
+        interfaces: &BTreeMap<String, Interface>,
         setup: &Setup,
         limits: &ResourceLimits,
     ) -> Result<Subckt> {
@@ -210,7 +283,7 @@ impl Module {
                 }
             }
             if let Some(interface) = interface {
-                for role in interface {
+                for role in &interface.ports {
                     if !connected.contains(role)
                         && let Some(group) = setup.implicit_rail(role)
                     {
@@ -274,38 +347,18 @@ fn rail(
     Ok(id)
 }
 
-fn port_roles(interface: Option<&Vec<String>>, role: &str, width: usize) -> Result<Vec<String>> {
+fn port_roles(interface: Option<&Interface>, role: &str, width: usize) -> Result<Vec<String>> {
     if width == 0 {
         return Ok(Vec::new());
     }
-    if let Some(ports) = interface
-        && !ports.iter().any(|port| port == role)
+    if let Some(interface) = interface
+        && !interface.ports.iter().any(|port| port == role)
     {
-        let mut bits: Vec<_> = ports
-            .iter()
-            .filter(|port| {
-                port.strip_prefix(role)
-                    .is_some_and(|suffix| suffix.starts_with('[') || suffix.starts_with('<'))
-            })
-            .cloned()
-            .collect();
-        if bits.is_empty() && width > 1 {
-            bits = ports
-                .iter()
-                .filter(|port| {
-                    port.strip_prefix(role)
-                        .and_then(|suffix| suffix.strip_prefix('_'))
-                        .is_some_and(|digits| {
-                            !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
-                        })
-                })
-                .cloned()
-                .collect();
+        let bits = interface.bits(role, width)?;
+        if bits.len() == width {
+            return Ok(bits);
         }
         if !bits.is_empty() {
-            if bits.len() == width {
-                return Ok(bits);
-            }
             return Err(Error::new(
                 "verilog_width",
                 format!(
