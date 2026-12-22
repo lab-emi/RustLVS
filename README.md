@@ -15,7 +15,9 @@ Layout comparison, implemented in Rust. Compare extracted devices with schematic
 
 ## Scope
 
-The original SKY130A SHA-256 layout matched 89,043 devices per side. The recheck used a different layout and matched 89,053 per side. CPU and automatic selection agreed within each batch. Compare layout hashes before combining rows.
+<!-- facts:RustLVS -->
+The original SKY130A SHA-256 layout matched 89,043 devices per side. The recheck used a different layout and matched 89,053 per side. CPU and automatic selection agreed within each batch.
+<!-- /facts:RustLVS -->
 
 Inspect device normalization, graph refinement and backtracking results before accepting a match.
 
