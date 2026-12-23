@@ -15,11 +15,11 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sha2 = "0.11"
 tempfile = "3.27"
-rustlvs-netlist = { path = "crates/rustlvs-netlist" }
-rustlvs-reduce = { path = "crates/rustlvs-reduce" }
-rustlvs-match = { path = "crates/rustlvs-match" }
-rustlvs-erc = { path = "crates/rustlvs-erc" }
-rusteda-compute = { git = "https://github.com/lab-emi/RustEDA-Common.git", rev = "66f2a72f422b8f8d5ed8f8e33e73bf9a2988b77e", features = ["metal"] }
+rustlvs-netlist = { version = "=0.1.0", path = "crates/rustlvs-netlist" }
+rustlvs-reduce = { version = "=0.1.0", path = "crates/rustlvs-reduce" }
+rustlvs-match = { version = "=0.1.0", path = "crates/rustlvs-match" }
+rustlvs-erc = { version = "=0.1.0", path = "crates/rustlvs-erc" }
+rusteda-compute = { version = "=0.1.0", git = "https://github.com/lab-emi/RustEDA-Common.git", rev = "f971fb6ac93632764285c3dcee9e75edd0970cd7", features = ["metal"] }
 
 [profile.release]
 debug = "line-tables-only"

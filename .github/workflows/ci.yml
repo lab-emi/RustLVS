@@ -33,7 +33,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: lab-emi/RustRCX
-          ref: fda82448be565f6fdff050de8ad5d15e425d6b2b
+          ref: 93dc407a70a643a1b0beddaa92ee710b1bae550e
           path: RustRCX
           persist-credentials: false
       - name: Verify the project license and dependency declarations

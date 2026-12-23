@@ -1,0 +1,13 @@
+version = 1
+
+# The setup tables describe project matching policy. External process data keeps provider terms.
+[[annotations]]
+path = [
+    ".gitignore", ".github/workflows/*", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml",
+    "README.md", "NOTICE", "THIRD_PARTY_NOTICES.md", "crates/**/Cargo.toml", "crates/**/*.rs",
+    "docs/**/*.md", "docs/assets/*.svg", "docs/assets/*.gif", "docs/mkdocs.yml",
+    "fixtures/pdk/*-lvs-setup.json", "third-party/inputs.csv", "benchmarks/sky130-history.json",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 RustEDA contributors"
+SPDX-License-Identifier = "Apache-2.0"
